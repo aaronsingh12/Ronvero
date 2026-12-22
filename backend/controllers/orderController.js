@@ -18,6 +18,13 @@ import { sendOrderConfirmationEmail } from '../services/emailService.js';
 const FLAT_SHIPPING = 99;
 const FREE_SHIPPING_THRESHOLD = 2999;
 const TAX_RATE = 0.05;
+const isOrderPaid = (order) =>
+  order.isPaid || (order.paymentMethod === 'razorpay' && order.paymentResult?.status === 'captured');
+const paidOrderMatch = {
+  status: { $ne: 'cancelled' },
+  refundStatus: { $ne: 'processed' },
+  $or: [{ isPaid: true }, { paymentMethod: 'razorpay', 'paymentResult.status': 'captured' }],
+};
 
 /**
  * Recomputes order pricing from the database — never trusts prices sent by the client.
@@ -110,6 +117,12 @@ async function claimCoupon(coupon) {
 
 async function releaseCoupon(coupon) {
   if (coupon) await Coupon.updateOne({ _id: coupon._id, usedCount: { $gt: 0 } }, { $inc: { usedCount: -1 } });
+}
+
+async function releaseOrderCoupon(order) {
+  if (order.couponCode) {
+    await Coupon.updateOne({ code: order.couponCode, usedCount: { $gt: 0 } }, { $inc: { usedCount: -1 } });
+  }
 }
 
 async function priceCart(rawItems, couponCode) {
@@ -323,8 +336,8 @@ export const createOrder = asyncHandler(async (req, res) => {
       taxPrice: pricing.taxPrice,
       discountAmount: pricing.discountAmount,
       totalPrice: pricing.totalPrice,
-      isPaid: normalizedPaymentMethod === 'stripe',
-      paidAt: normalizedPaymentMethod === 'stripe' ? new Date() : undefined,
+      isPaid: normalizedPaymentMethod !== 'cod',
+      paidAt: normalizedPaymentMethod !== 'cod' ? new Date() : undefined,
     });
   } catch (error) {
     if (couponClaimed) await releaseCoupon(pricing.coupon);
@@ -381,6 +394,106 @@ export const getOrderById = asyncHandler(async (req, res) => {
   res.json({ success: true, order });
 });
 
+// @route  POST /api/orders/:id/cancellation
+export const requestOrderCancellation = asyncHandler(async (req, res) => {
+  const reason = String(req.body.reason || '').trim();
+  if (reason.length > 500) throw new ApiError('Cancellation reason must be 500 characters or fewer', 400);
+
+  const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
+  if (!order) throw new ApiError('Order not found', 404);
+  if (order.status === 'cancelled') return res.json({ success: true, cancelled: true, order });
+  if (order.cancellationRequestStatus === 'pending') {
+    return res.json({ success: true, cancellationRequested: true, order });
+  }
+  if (!['pending', 'processing'].includes(order.status)) {
+    throw new ApiError('Orders can only be cancelled before they are shipped', 409);
+  }
+
+  if (isOrderPaid(order)) {
+    const requestedOrder = await Order.findOneAndUpdate(
+      {
+        _id: order._id,
+        user: req.user._id,
+        status: { $in: ['pending', 'processing'] },
+        cancellationRequestStatus: { $ne: 'pending' },
+        $or: [{ isPaid: true }, { paymentMethod: 'razorpay', 'paymentResult.status': 'captured' }],
+      },
+      {
+        $set: {
+          cancellationReason: reason,
+          cancellationRequestStatus: 'pending',
+          cancellationRequestedAt: new Date(),
+        },
+        $unset: { cancellationReviewedAt: 1, cancellationReviewNote: 1 },
+      },
+      { new: true, runValidators: true }
+    );
+    if (!requestedOrder) {
+      const latestOrder = await Order.findOne({ _id: order._id, user: req.user._id });
+      if (latestOrder?.cancellationRequestStatus === 'pending') {
+        return res.json({ success: true, cancellationRequested: true, order: latestOrder });
+      }
+      if (latestOrder?.status === 'cancelled') {
+        return res.json({ success: true, cancelled: true, order: latestOrder });
+      }
+      throw new ApiError('This order can no longer be cancelled', 409);
+    }
+
+    await createAdminNotification({
+      type: 'order',
+      title: 'Paid order cancellation requested',
+      message: `${requestedOrder.orderNumber} has a cancellation request that needs review and refund handling.`,
+      severity: 'warning',
+      entityType: 'Order',
+      entityId: requestedOrder._id,
+      metadata: { status: requestedOrder.status, cancellationReason: requestedOrder.cancellationReason || '' },
+    });
+    return res.json({ success: true, cancellationRequested: true, order: requestedOrder });
+  }
+
+  const cancelledOrder = await Order.findOneAndUpdate(
+    {
+      _id: order._id,
+      user: req.user._id,
+      status: { $in: ['pending', 'processing'] },
+      cancellationRequestStatus: { $ne: 'pending' },
+      $nor: [{ isPaid: true }, { paymentMethod: 'razorpay', 'paymentResult.status': 'captured' }],
+    },
+    {
+      $set: {
+        status: 'cancelled',
+        cancelledAt: new Date(),
+        cancellationRequestStatus: 'none',
+        cancellationReason: reason,
+      },
+    },
+    { new: true, runValidators: true }
+  );
+  if (!cancelledOrder) {
+    const latestOrder = await Order.findOne({ _id: order._id, user: req.user._id });
+    if (latestOrder?.status === 'cancelled') {
+      return res.json({ success: true, cancelled: true, order: latestOrder });
+    }
+    if (latestOrder?.cancellationRequestStatus === 'pending') {
+      return res.json({ success: true, cancellationRequested: true, order: latestOrder });
+    }
+    throw new ApiError('This order can no longer be cancelled', 409);
+  }
+
+  await releaseStock(buildStockReservations(cancelledOrder.orderItems));
+  await releaseOrderCoupon(cancelledOrder);
+  await createAdminNotification({
+    type: 'order',
+    title: 'Order cancelled by customer',
+    message: `${cancelledOrder.orderNumber} was cancelled before payment or shipment.`,
+    severity: 'warning',
+    entityType: 'Order',
+    entityId: cancelledOrder._id,
+    metadata: { status: cancelledOrder.status, cancellationReason: cancelledOrder.cancellationReason || '' },
+  });
+  res.json({ success: true, cancelled: true, order: cancelledOrder });
+});
+
 // ---------- Admin ----------
 
 // @route  GET /api/orders (admin)
@@ -414,6 +527,12 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   if (order.status === 'cancelled' && status === 'cancelled') {
     throw new ApiError('This order is already cancelled', 409);
   }
+  if (status === 'cancelled' && isOrderPaid(order)) {
+    throw new ApiError('Paid orders must be cancelled through the reviewed cancellation flow after refund handling', 409);
+  }
+  if (order.cancellationRequestStatus === 'pending' && ['shipped', 'delivered'].includes(status)) {
+    throw new ApiError('Resolve the pending cancellation request before shipping this order', 409);
+  }
 
   order.status = status;
   if (trackingNumber) order.trackingNumber = trackingNumber;
@@ -431,6 +550,7 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   await order.save();
   if (status === 'cancelled') {
     await releaseStock(buildStockReservations(order.orderItems));
+    await releaseOrderCoupon(order);
   }
   await createAdminNotification({
     type: 'order',
@@ -445,22 +565,102 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
   res.json({ success: true, order });
 });
 
+// @route  PUT /api/orders/:id/cancellation-review (admin)
+export const reviewOrderCancellation = asyncHandler(async (req, res) => {
+  const decision = String(req.body.decision || '');
+  const reviewNote = String(req.body.reviewNote || '').trim();
+  if (!['approve', 'reject'].includes(decision)) {
+    throw new ApiError('Choose approve or reject for this cancellation request', 400);
+  }
+  if (reviewNote.length > 500) throw new ApiError('Review note must be 500 characters or fewer', 400);
+  if (decision === 'reject' && !reviewNote) {
+    throw new ApiError('Provide a reason when declining a cancellation request', 400);
+  }
+
+  const order = await Order.findById(req.params.id);
+  if (!order) throw new ApiError('Order not found', 404);
+  if (order.cancellationRequestStatus !== 'pending') {
+    throw new ApiError('This order has no pending cancellation request', 409);
+  }
+  if (!['pending', 'processing'].includes(order.status)) {
+    throw new ApiError('This order can no longer be cancelled because it has shipped', 409);
+  }
+  if (decision === 'approve' && isOrderPaid(order)) {
+    if (req.body.refundHandled !== true || !reviewNote) {
+      throw new ApiError('Process the refund and provide its reference before approving cancellation', 400);
+    }
+  }
+
+  const update = {
+    cancellationReviewedAt: new Date(),
+    cancellationRequestStatus: decision === 'approve' ? 'approved' : 'rejected',
+  };
+  if (decision === 'approve') {
+    update.status = 'cancelled';
+    update.cancelledAt = new Date();
+    if (isOrderPaid(order)) {
+      update.refundStatus = 'processed';
+      update.refundReference = reviewNote;
+    }
+  } else {
+    update.cancellationReviewNote = reviewNote;
+  }
+  const reviewedOrder = await Order.findOneAndUpdate(
+    {
+      _id: order._id,
+      cancellationRequestStatus: 'pending',
+      status: { $in: ['pending', 'processing'] },
+    },
+    { $set: update },
+    { new: true, runValidators: true }
+  );
+  if (!reviewedOrder) throw new ApiError('This cancellation request was already reviewed or the order has shipped', 409);
+
+  if (decision === 'approve') {
+    await releaseStock(buildStockReservations(reviewedOrder.orderItems));
+    await releaseOrderCoupon(reviewedOrder);
+  }
+
+  await createAdminNotification({
+    type: 'order',
+    title: decision === 'approve' ? 'Cancellation approved' : 'Cancellation declined',
+    message: `${reviewedOrder.orderNumber} cancellation request was ${decision === 'approve' ? 'approved' : 'declined'}.`,
+    severity: decision === 'approve' ? 'warning' : 'info',
+    entityType: 'Order',
+    entityId: reviewedOrder._id,
+    metadata: { status: reviewedOrder.status, decision, reviewNote },
+  });
+
+  res.json({ success: true, order: reviewedOrder });
+});
+
 // @route  GET /api/orders/analytics/summary (admin)
 export const getSalesAnalytics = asyncHandler(async (req, res) => {
-  const [summary] = await Order.aggregate([
-    { $match: { isPaid: true } },
-    {
-      $group: {
-        _id: null,
-        totalRevenue: { $sum: '$totalPrice' },
-        totalOrders: { $sum: 1 },
-        avgOrderValue: { $avg: '$totalPrice' },
+  const [paidSummaryResults, totalOrders] = await Promise.all([
+    Order.aggregate([
+      { $match: paidOrderMatch },
+      {
+        $group: {
+          _id: null,
+          totalRevenue: { $sum: '$totalPrice' },
+          avgOrderValue: { $avg: '$totalPrice' },
+        },
       },
-    },
+    ]),
+    Order.countDocuments(),
   ]);
+  const summary = {
+    ...(paidSummaryResults[0] || { totalRevenue: 0, avgOrderValue: 0 }),
+    totalOrders,
+  };
 
   const revenueByDay = await Order.aggregate([
-    { $match: { isPaid: true, createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } } },
+    {
+      $match: {
+        ...paidOrderMatch,
+        createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
+      },
+    },
     {
       $group: {
         _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
@@ -472,7 +672,7 @@ export const getSalesAnalytics = asyncHandler(async (req, res) => {
   ]);
 
   const topProducts = await Order.aggregate([
-    { $match: { isPaid: true } },
+    { $match: paidOrderMatch },
     { $unwind: '$orderItems' },
     {
       $group: {
@@ -488,7 +688,7 @@ export const getSalesAnalytics = asyncHandler(async (req, res) => {
 
   res.json({
     success: true,
-    summary: summary || { totalRevenue: 0, totalOrders: 0, avgOrderValue: 0 },
+    summary,
     revenueByDay,
     topProducts,
   });

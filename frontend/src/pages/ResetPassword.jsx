@@ -13,6 +13,7 @@ export default function ResetPassword() {
   const { token } = useParams();
   const navigate = useNavigate();
   const setAccessToken = useAuthStore((s) => s.setAccessToken);
+  const setUser = useAuthStore((s) => s.setUser);
   const [serverError, setServerError] = useState('');
 
   const {
@@ -26,6 +27,7 @@ export default function ResetPassword() {
     try {
       const { data: res } = await api.put(`/auth/reset-password/${token}`, data);
       setAccessToken(res.accessToken);
+      setUser(res.user);
       navigate('/account');
     } catch (err) {
       setServerError(err?.response?.data?.message || 'Reset link is invalid or has expired');

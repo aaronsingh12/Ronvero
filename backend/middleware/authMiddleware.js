@@ -20,6 +20,9 @@ export const protect = asyncHandler(async (req, res, next) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const user = await User.findById(decoded.id).select('-password');
     if (!user) throw new ApiError('User no longer exists', 401);
+    if ((decoded.ver || 0) !== user.authVersion) throw new ApiError('Session expired', 401);
+    const configuredAdminEmail = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    if (user.role === 'admin' && user.email !== configuredAdminEmail) user.role = 'user';
     req.user = user;
     next();
   } catch (err) {
@@ -31,7 +34,10 @@ export const protect = asyncHandler(async (req, res, next) => {
 export const authorize =
   (...roles) =>
   (req, res, next) => {
-    if (!req.user || !roles.includes(req.user.role)) {
+    const configuredAdminEmail = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const adminIsConfigured =
+      req.user?.role !== 'admin' || (configuredAdminEmail && req.user.email === configuredAdminEmail);
+    if (!req.user || !roles.includes(req.user.role) || !adminIsConfigured) {
       throw new ApiError(`Role "${req.user?.role || 'guest'}" is not permitted to access this resource`, 403);
     }
     next();

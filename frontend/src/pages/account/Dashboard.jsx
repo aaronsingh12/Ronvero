@@ -7,9 +7,15 @@ import { formatCurrency } from '../../utils/formatCurrency.js';
 export default function Dashboard() {
   const user = useAuthStore((s) => s.user);
   const [recentOrders, setRecentOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState('');
 
   useEffect(() => {
-    orderService.getMine({ limit: 3 }).then((data) => setRecentOrders(data.orders));
+    orderService
+      .getMine({ limit: 3 })
+      .then((data) => setRecentOrders(data.orders))
+      .catch((requestError) => setOrdersError(requestError?.response?.data?.message || 'Could not load recent orders.'))
+      .finally(() => setOrdersLoading(false));
   }, []);
 
   return (
@@ -27,18 +33,29 @@ export default function Dashboard() {
             View all
           </Link>
         </div>
-        {recentOrders.length === 0 ? (
+        {ordersError ? (
+          <p role="alert" className="font-body text-sm text-ember">{ordersError}</p>
+        ) : ordersLoading ? (
+          <p className="font-body text-sm text-char/50">Loading recent orders...</p>
+        ) : recentOrders.length === 0 ? (
           <p className="font-body text-sm text-char/50">No orders yet.</p>
         ) : (
           <div className="flex flex-col gap-3">
             {recentOrders.map((order) => (
-              <div key={order._id} className="flex items-center justify-between rounded-2xl border border-graphite/10 p-4">
+              <Link
+                key={order._id}
+                to={`/account/orders/${order._id}`}
+                className="flex items-center justify-between rounded-2xl border border-graphite/10 p-4 transition-colors hover:border-char"
+              >
                 <div>
                   <p className="font-body text-sm text-char">{order.orderNumber}</p>
                   <p className="font-mono text-xs capitalize text-char/50">{order.status}</p>
+                  {order.cancellationRequestStatus === 'pending' && (
+                    <p className="mt-1 font-mono text-[10px] text-amber-800">Cancellation under review</p>
+                  )}
                 </div>
                 <p className="font-mono text-sm text-char">{formatCurrency(order.totalPrice)}</p>
-              </div>
+              </Link>
             ))}
           </div>
         )}

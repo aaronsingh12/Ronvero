@@ -76,6 +76,9 @@ export default function AdminOrders() {
                 <td className="whitespace-nowrap px-4 py-3 font-body text-sm text-char">
                   <Link to={`/admin/orders/${order._id}`} className="underline decoration-char/20 underline-offset-4 hover:decoration-char">
                     {order.orderNumber}
+                    {order.cancellationRequestStatus === 'pending' && (
+                      <span className="mt-1 block font-mono text-[10px] text-ember">Cancellation requested</span>
+                    )}
                   </Link>
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 font-body text-sm text-char/70">
@@ -91,7 +94,15 @@ export default function AdminOrders() {
                     className="rounded-full border border-graphite/15 bg-transparent px-3 py-1.5 font-mono text-xs capitalize outline-none"
                   >
                     {STATUSES.map((s) => (
-                      <option key={s} value={s}>
+                      <option
+                        key={s}
+                        value={s}
+                        disabled={
+                          s === 'cancelled' &&
+                          (order.isPaid ||
+                            (order.paymentMethod === 'razorpay' && order.paymentResult?.status === 'captured'))
+                        }
+                      >
                         {s}
                       </option>
                     ))}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import CheckoutStepper from '../components/checkout/CheckoutStepper.jsx';
 import RazorpayPaymentButton from '../components/checkout/RazorpayPaymentButton.jsx';
@@ -31,9 +31,10 @@ export default function Checkout() {
   const [razorpayOrder, setRazorpayOrder] = useState(null);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [orderError, setOrderError] = useState('');
+  const orderPlacedRef = useRef(false);
 
   useEffect(() => {
-    if (items.length === 0) navigate('/cart');
+    if (items.length === 0 && !orderPlacedRef.current) navigate('/cart', { replace: true });
   }, [items, navigate]);
 
   useEffect(() => {
@@ -124,8 +125,9 @@ export default function Checkout() {
         paymentResult,
         couponCode,
       });
+      orderPlacedRef.current = true;
       clearCart();
-      navigate(`/order-success/${order._id}`);
+      navigate(`/order-success/${order._id}`, { replace: true });
       return true;
     } catch (err) {
       setOrderError(err?.response?.data?.message || 'Could not place your order');

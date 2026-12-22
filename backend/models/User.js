@@ -35,6 +35,7 @@ const userSchema = new mongoose.Schema(
       select: false,
     },
     role: { type: String, enum: ['user', 'admin'], default: 'user' },
+    authVersion: { type: Number, default: 0 },
     phone: { type: String },
     avatar: {
       url: { type: String, default: '' },

@@ -44,7 +44,6 @@ export const categoriesData = [
     displayOrder: 5,
   },
 ];
-
 const colorSet = (names) =>
   names.map((n, i) => ({ name: n.name, hex: n.hex, images: [img(`ronvero-${n.slug}-${i}`)] }));
 
@@ -445,11 +444,3 @@ export const couponsData = [
     expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
   },
 ];
-
-export const adminUserData = {
-  name: 'RONVERO Admin',
-  email: 'admin@ronvero.local',
-  password: 'admin',
-  role: 'admin',
-  isEmailVerified: true,
-};

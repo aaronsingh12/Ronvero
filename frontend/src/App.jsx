@@ -35,8 +35,10 @@ import Dashboard from './pages/account/Dashboard.jsx';
 import Profile from './pages/account/Profile.jsx';
 import Addresses from './pages/account/Addresses.jsx';
 import OrderHistory from './pages/account/OrderHistory.jsx';
+import AccountOrderDetail from './pages/account/AccountOrderDetail.jsx';
 
 import AdminDashboard from './pages/admin/AdminDashboard.jsx';
+import AdminLogin from './pages/admin/AdminLogin.jsx';
 import AdminProducts from './pages/admin/AdminProducts.jsx';
 import AdminCategories from './pages/admin/AdminCategories.jsx';
 import AdminCollections from './pages/admin/AdminCollections.jsx';
@@ -96,6 +98,7 @@ export default function App() {
           <Route path="profile" element={<Profile />} />
           <Route path="addresses" element={<Addresses />} />
           <Route path="orders" element={<OrderHistory />} />
+          <Route path="orders/:id" element={<AccountOrderDetail />} />
         </Route>
 
         <Route path="*" element={<NotFound />} />
@@ -106,6 +109,7 @@ export default function App() {
         <Route path="register" element={<Register />} />
         <Route path="forgot-password" element={<ForgotPassword />} />
         <Route path="reset-password/:token" element={<ResetPassword />} />
+        <Route path="admin-access" element={<AdminLogin />} />
       </Route>
 
       <Route

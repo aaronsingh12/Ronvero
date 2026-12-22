@@ -12,14 +12,25 @@ export const useAuthStore = create((set, get) => ({
   setUser: (user) => set({ user }),
   clearAuth: () => set({ user: null, accessToken: null, status: 'ready' }),
 
-  async register(payload) {
-    const { data } = await api.post('/auth/register', payload);
+  async requestOtp(payload) {
+    const { data } = await api.post('/auth/request-otp', payload);
+    return data;
+  },
+
+  async verifyOtp(payload) {
+    const { data } = await api.post('/auth/verify-otp', payload);
     set({ user: data.user, accessToken: data.accessToken, status: 'ready' });
     return data.user;
   },
 
   async login(identifier, password) {
-    const { data } = await api.post('/auth/login', { identifier, password });
+    const { data } = await api.post('/auth/login', { email: identifier, password });
+    set({ user: data.user, accessToken: data.accessToken, status: 'ready' });
+    return data.user;
+  },
+
+  async adminLogin(email, password) {
+    const { data } = await api.post('/auth/admin/login', { email, password });
     set({ user: data.user, accessToken: data.accessToken, status: 'ready' });
     return data.user;
   },

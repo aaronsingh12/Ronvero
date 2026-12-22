@@ -18,7 +18,8 @@ export default function AdminRoute({ children }) {
       </div>
     );
   }
-  if (!user || user.role !== 'admin') return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to="/admin-access" replace />;
+  if (user.role !== 'admin') return <Navigate to="/" replace />;
 
   return children;
 }

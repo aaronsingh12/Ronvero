@@ -29,20 +29,21 @@ npm run dev                # http://localhost:5000
 |---|---|---|
 | `MONGO_URI` | **Yes** | Local Mongo or an Atlas connection string |
 | `JWT_SECRET` / `JWT_REFRESH_SECRET` | **Yes** | Any long random strings |
-| `CLIENT_URL` | Yes | Comma-separated exact origins; defaults to `http://localhost:5173` and `http://127.0.0.1:5173` |
+| `CLIENT_URL` | No | Comma-separated exact storefront origins. Development also allows HTTP loopback origins (`localhost`, `127.0.0.1`, and `::1`) on any port, including Vite fallback ports; add your active ngrok URL here. Production allows only the configured origins. |
+| `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | No | Configure these to enable the isolated admin login; password must be at least 12 characters |
 | `CLOUDINARY_*` | No | Only needed for the admin image-upload endpoint |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | No | Add Razorpay test or live API credentials to enable online payments; otherwise checkout offers Cash on Delivery |
-| `SMTP_*` | No | Without it, emails (verification, password reset, order confirmation, contact form) are logged to the console instead of sent |
+| `SMTP_*` | No for development | Configure Gmail SMTP to email login OTPs and other account/store emails; without it, OTPs are printed to the backend console in development and email sign-in is unavailable in production |
 
 When using ngrok, add the tunnel's exact HTTPS origin to `CLIENT_URL`. Update
 it if the tunnel URL changes; the API does not allow wildcard origins.
 
-Seeded demo admin login (created by `npm run seed`):
-`admin` / `admin`
-
-This is intentionally a sample-only credential. Change it before giving public access to a client or deploying the site.
-
-To create or reset this admin without deleting existing catalog data, run `npm run seed:admin` from `backend/`.
+No default admin account or credentials are seeded. Set `ADMIN_NAME`,
+`ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD` in `backend/.env`, then run
+`npm run seed:admin` from `backend/` to create or update the allowlisted admin.
+The unlinked admin sign-in is at `/admin-access`; all admin APIs additionally
+require the configured email and admin role. Never store admin credentials in
+a plaintext file or commit `.env`.
 
 ### 2. Frontend
 
@@ -58,6 +59,13 @@ credentials from your Razorpay Dashboard. Use test-mode credentials while
 developing. The checkout reads the public key ID from the backend; the secret
 never leaves the server. Without both credentials, customers can still use
 Cash on Delivery.
+
+Customer sign-up and sign-in use a one-time email code. For actual Gmail
+delivery, set `SMTP_USER` to the sender Gmail address and `SMTP_PASS` to its
+Google App Password (enable 2-Step Verification before creating an App
+Password). OTPs expire after 10 minutes and are limited to five verification
+attempts. In local development without SMTP settings, the OTP is written only
+to the backend console for testing.
 
 The Vite dev server proxies `/api/*` to `http://localhost:5000`, so run the
 backend first (or alongside).
@@ -97,10 +105,14 @@ files, dependencies, build output, and uploads.
 ## What's implemented
 
 **Backend** — all 9 data models (Product, Category, Collection, User, Order,
-Review, Coupon, Banner, Testimonial), JWT auth with refresh tokens + email
-verification + password reset, Cloudinary image upload, a real pricing/coupon
-engine, Stripe PaymentIntents, sales analytics aggregation, configurable
-per-size low-stock alerts, and contact-form notifications for admins. Verified:
+Review, Coupon, Banner, Testimonial), JWT auth with refresh tokens + passwordless
+email OTP sign-in and password recovery, isolated environment-allowlisted admin
+authentication, Cloudinary image upload, a real pricing/coupon engine, Razorpay
+Checkout with server-side payment verification, customer order cancellation and
+admin-reviewed paid cancellation requests, sales analytics aggregation,
+configurable per-size low-stock alerts, and contact-form notifications for admins.
+Unpaid orders can be cancelled by customers before shipment; paid cancellations
+require admin review and manual refund handling. Verified:
 every file syntax-checked, the full ESM import graph
 resolves cleanly, every seed document passes Mongoose schema validation, and
 `npm audit` is clean (multer, nodemailer, and swiper were all bumped past
@@ -110,7 +122,8 @@ production build still runs cleanly afterwards).
 
 **Frontend** — every page in the original spec (Home, Shop, Product Details,
 Cart, Checkout, Wishlist, Search, Categories, Collections, full auth flow,
-account section, an Admin dashboard with order details, per-product inventory
+account section with order details and cancellation controls, an Admin dashboard
+with order details, per-product inventory
 thresholds, and cross-section search for orders, products, categories,
 collections, reviews, coupons, banners, and testimonials, static/legal pages,
 404), the full animation system (Lenis smooth scroll, GSAP

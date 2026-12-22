@@ -61,13 +61,24 @@ export default function MobileMenu() {
               ))}
             </nav>
 
-            <Link
-              to={user ? '/account' : '/login'}
-              onClick={closeMobileMenu}
-              className="mt-auto flex items-center gap-2 rounded-full bg-graphite px-5 py-3 font-body text-sm font-semibold text-chalk"
-            >
-              <UserIcon size={17} /> {user ? 'My account' : 'Log in / Register'}
-            </Link>
+            <div className="mt-auto flex flex-col gap-2 pt-6">
+              <Link
+                to={user ? '/account' : '/login'}
+                onClick={closeMobileMenu}
+                className="flex items-center gap-2 rounded-full bg-graphite px-5 py-3 font-body text-sm font-semibold text-chalk"
+              >
+                <UserIcon size={17} /> {user ? 'My account' : 'Log in / Register'}
+              </Link>
+              {user?.role === 'admin' && (
+                <Link
+                  to="/admin"
+                  onClick={closeMobileMenu}
+                  className="rounded-full border border-graphite/15 px-5 py-3 font-body text-sm text-char"
+                >
+                  Admin dashboard
+                </Link>
+              )}
+            </div>
           </motion.div>
         </>
       )}

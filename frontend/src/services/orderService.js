@@ -10,9 +10,11 @@ export const orderService = {
   create: (payload) => api.post('/orders', payload).then((r) => r.data),
   getMine: (params) => api.get('/orders/my', { params }).then((r) => r.data),
   getById: (id) => api.get(`/orders/${id}`).then((r) => r.data),
+  requestCancellation: (id, payload) => api.post(`/orders/${id}/cancellation`, payload).then((r) => r.data),
 
   // admin
   listAdmin: (params) => api.get('/orders', { params }).then((r) => r.data),
   updateStatus: (id, payload) => api.put(`/orders/${id}/status`, payload).then((r) => r.data),
+  reviewCancellation: (id, payload) => api.put(`/orders/${id}/cancellation-review`, payload).then((r) => r.data),
   getAnalytics: () => api.get('/orders/analytics/summary').then((r) => r.data),
 };

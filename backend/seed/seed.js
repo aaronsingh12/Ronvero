@@ -17,12 +17,11 @@ import {
   bannersData,
   testimonialsData,
   couponsData,
-  adminUserData,
 } from './seedData.js';
 
 const destroy = async () => {
   await Promise.all([
-    User.deleteMany({ email: { $in: [adminUserData.email, 'admin@ronvero.com'] } }),
+    User.deleteMany({ email: 'admin@ronvero.local' }),
     Category.deleteMany(),
     Product.deleteMany(),
     Collection.deleteMany(),
@@ -56,11 +55,7 @@ const importData = async () => {
   await Coupon.create(couponsData);
   console.log(`Seeded ${couponsData.length} coupons`);
 
-  const adminUser = new User(adminUserData);
-  await adminUser.save({ validateBeforeSave: false });
-  console.log('Seeded admin user -> admin / admin');
-
-  console.log('\nSeed complete.');
+  console.log('\nSeed complete. Configure ADMIN_NAME, ADMIN_EMAIL and ADMIN_PASSWORD, then run npm run seed:admin.');
 };
 
 const run = async () => {

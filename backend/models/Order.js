@@ -52,12 +52,23 @@ const orderSchema = new mongoose.Schema(
 
     isPaid: { type: Boolean, default: false },
     paidAt: { type: Date },
+    refundStatus: { type: String, enum: ['none', 'processed'], default: 'none' },
+    refundReference: { type: String, maxlength: 500 },
 
     status: {
       type: String,
       enum: ['pending', 'processing', 'shipped', 'delivered', 'cancelled'],
       default: 'pending',
     },
+    cancellationRequestStatus: {
+      type: String,
+      enum: ['none', 'pending', 'approved', 'rejected'],
+      default: 'none',
+    },
+    cancellationRequestedAt: { type: Date },
+    cancellationReviewedAt: { type: Date },
+    cancellationReason: { type: String, maxlength: 500 },
+    cancellationReviewNote: { type: String, maxlength: 500 },
     trackingNumber: { type: String },
     deliveredAt: { type: Date },
     cancelledAt: { type: Date },

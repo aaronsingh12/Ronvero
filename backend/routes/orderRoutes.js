@@ -9,6 +9,8 @@ import {
   getOrderById,
   getAllOrders,
   updateOrderStatus,
+  requestOrderCancellation,
+  reviewOrderCancellation,
   getSalesAnalytics,
 } from '../controllers/orderController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
@@ -24,10 +26,12 @@ router.post('/create-payment-intent', createOrderPaymentIntent);
 router.post('/create-razorpay-order', createRazorpayPaymentOrder);
 router.post('/', createOrder);
 router.get('/my', getMyOrders);
+router.post('/:id/cancellation', requestOrderCancellation);
 
 router.get('/analytics/summary', authorize('admin'), getSalesAnalytics);
 router.get('/', authorize('admin'), getAllOrders);
 router.get('/:id', getOrderById);
 router.put('/:id/status', authorize('admin'), updateOrderStatus);
+router.put('/:id/cancellation-review', authorize('admin'), reviewOrderCancellation);
 
 export default router;

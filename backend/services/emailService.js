@@ -56,6 +56,25 @@ export const sendVerificationEmail = (to, name, verifyUrl) =>
     ),
   });
 
+export const sendEmailOtp = async (to, code) => {
+  if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    if (process.env.NODE_ENV === 'production') throw new Error('Gmail SMTP is not configured');
+    console.info(`[emailService] Development OTP for ${to}: ${code}`);
+    return { skipped: true };
+  }
+
+  return sendEmail({
+    to,
+    subject: 'Your RONVERO sign-in code',
+    html: wrapper(
+      'Your sign-in code',
+      `<p>Use this one-time code to sign in or create your account:</p>
+       <p style="font-size:32px;font-weight:700;letter-spacing:0.3em;">${code}</p>
+       <p>This code expires in 10 minutes. If you did not request it, you can ignore this email.</p>`
+    ),
+  });
+};
+
 export const sendPasswordResetEmail = (to, name, resetUrl) =>
   sendEmail({
     to,

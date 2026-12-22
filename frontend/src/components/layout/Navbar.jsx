@@ -22,8 +22,8 @@ export default function Navbar() {
   const itemCount = useCartStore((s) => s.itemCount());
   const wishlistCount = useWishlistStore((s) => s.productIds.length);
   const user = useAuthStore((s) => s.user);
-  const accountPath = user?.role === 'admin' ? '/admin' : user ? '/account' : '/login';
-  const accountLabel = user?.role === 'admin' ? 'Admin' : user ? 'Account' : 'Log in';
+  const accountPath = user ? '/account' : '/login';
+  const accountLabel = user ? 'My account' : 'Log in';
 
   useEffect(() => {
     loadCategories();
@@ -63,14 +63,25 @@ export default function Navbar() {
           <button type="button" onClick={openSearch} aria-label="Search" className="text-char transition-colors">
             <SearchIcon size={19} />
           </button>
-          <Link
-            to={accountPath}
-            aria-label={accountLabel}
-            className="hidden items-center gap-1.5 rounded-full border border-graphite/15 px-3 py-1.5 font-mono text-xs text-char transition-colors sm:inline-flex"
-          >
-            <UserIcon size={16} />
-            <span>{accountLabel}</span>
-          </Link>
+          <div className="hidden items-center gap-2 sm:flex">
+            <Link
+              to={accountPath}
+              aria-label={accountLabel}
+              className="inline-flex items-center gap-1.5 rounded-full border border-graphite/15 px-3 py-1.5 font-mono text-xs text-char transition-colors"
+            >
+              <UserIcon size={16} />
+              <span>{accountLabel}</span>
+            </Link>
+            {user?.role === 'admin' && (
+              <Link
+                to="/admin"
+                aria-label="Admin dashboard"
+                className="rounded-full border border-graphite/15 px-3 py-1.5 font-mono text-xs text-char/60 transition-colors hover:text-char"
+              >
+                Admin
+              </Link>
+            )}
+          </div>
           <button
             type="button"
             onClick={openWishlist}
