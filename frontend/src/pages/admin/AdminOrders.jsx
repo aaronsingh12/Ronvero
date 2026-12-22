@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { formatCurrency } from '../../utils/formatCurrency.js';
 import { orderService } from '../../services/orderService.js';
 import { useNotificationStore } from '../../store/useNotificationStore.js';
@@ -72,8 +73,15 @@ export default function AdminOrders() {
             )}
             {orders.map((order) => (
               <tr key={order._id} className="border-b border-graphite/5 last:border-none">
-                <td className="whitespace-nowrap px-4 py-3 font-body text-sm text-char">{order.orderNumber}</td>
-                <td className="whitespace-nowrap px-4 py-3 font-body text-sm text-char/70">{order.user?.name}</td>
+                <td className="whitespace-nowrap px-4 py-3 font-body text-sm text-char">
+                  <Link to={`/admin/orders/${order._id}`} className="underline decoration-char/20 underline-offset-4 hover:decoration-char">
+                    {order.orderNumber}
+                  </Link>
+                </td>
+                <td className="whitespace-nowrap px-4 py-3 font-body text-sm text-char/70">
+                  {order.shippingAddress?.fullName || order.user?.name}
+                  {order.user?.email && <span className="mt-1 block text-xs text-char/45">{order.user.email}</span>}
+                </td>
                 <td className="whitespace-nowrap px-4 py-3 font-mono text-sm text-char">{formatCurrency(order.totalPrice)}</td>
                 <td className="whitespace-nowrap px-4 py-3 font-mono text-xs">{order.isPaid ? 'Yes' : 'No'}</td>
                 <td className="whitespace-nowrap px-4 py-3">

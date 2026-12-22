@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Elements } from '@stripe/react-stripe-js';
 import CheckoutStepper from '../components/checkout/CheckoutStepper.jsx';
-import StripePaymentForm from '../components/checkout/StripePaymentForm.jsx';
+import RazorpayPaymentButton from '../components/checkout/RazorpayPaymentButton.jsx';
 import AddressForm from '../components/account/AddressForm.jsx';
 import Button from '../components/ui/Button.jsx';
 import { formatCurrency } from '../utils/formatCurrency.js';
@@ -10,7 +9,6 @@ import { useCartStore } from '../store/useCartStore.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 import { orderService } from '../services/orderService.js';
 import { userService } from '../services/userService.js';
-import { stripePromise, isStripeConfigured } from '../services/stripeClient.js';
 import { cn } from '../utils/cn.js';
 
 export default function Checkout() {
@@ -24,11 +22,13 @@ export default function Checkout() {
   const [step, setStep] = useState(1);
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [address, setAddress] = useState(null);
-  const [paymentMethod, setPaymentMethod] = useState(isStripeConfigured ? 'stripe' : 'cod');
+  const [paymentMethod, setPaymentMethod] = useState('cod');
+  const [paymentConfig, setPaymentConfig] = useState(null);
+  const [paymentConfigError, setPaymentConfigError] = useState('');
   const [pricing, setPricing] = useState(null);
   const [pricingError, setPricingError] = useState('');
   const [pricingLoading, setPricingLoading] = useState(true);
-  const [clientSecret, setClientSecret] = useState(null);
+  const [razorpayOrder, setRazorpayOrder] = useState(null);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [orderError, setOrderError] = useState('');
 
@@ -42,9 +42,29 @@ export default function Checkout() {
 
   useEffect(() => {
     let active = true;
+    orderService
+      .getPaymentConfig()
+      .then((config) => {
+        if (!active) return;
+        setPaymentConfig(config);
+        if (config.enabled) setPaymentMethod('razorpay');
+      })
+      .catch((err) => {
+        if (!active) return;
+        setPaymentConfig({ enabled: false, keyId: null });
+        setPaymentConfigError(err?.response?.data?.message || 'Online payment availability could not be checked.');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
     setPricingLoading(true);
     setPricingError('');
-    setClientSecret(null);
+    setRazorpayOrder(null);
     orderService
       .getPricing(toApiPayload(), couponCode)
       .then((data) => {
@@ -68,14 +88,25 @@ export default function Checkout() {
   const canCheckout = Boolean(pricing) && !pricingError && !pricingLoading;
 
   useEffect(() => {
-    if (step === 4 && paymentMethod === 'stripe' && canCheckout && !clientSecret) {
+    if (step === 4 && paymentMethod === 'razorpay' && paymentConfig?.enabled && canCheckout && !razorpayOrder) {
+      let active = true;
+      setOrderError('');
       orderService
-        .createPaymentIntent(toApiPayload(), couponCode)
-        .then((data) => setClientSecret(data.clientSecret))
-        .catch((err) => setOrderError(err?.response?.data?.message || 'Could not start payment'));
+        .createRazorpayOrder(toApiPayload(), couponCode)
+        .then((data) => {
+          if (active) setRazorpayOrder(data);
+        })
+        .catch((err) => {
+          if (active) setOrderError(err?.response?.data?.message || 'Could not start Razorpay payment.');
+        });
+
+      return () => {
+        active = false;
+      };
     }
+    return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, paymentMethod, clientSecret, couponCode, canCheckout]);
+  }, [step, paymentMethod, paymentConfig, razorpayOrder, couponCode, canCheckout]);
 
   const placeOrder = async (paymentResult) => {
     if (!canCheckout) {
@@ -95,8 +126,10 @@ export default function Checkout() {
       });
       clearCart();
       navigate(`/order-success/${order._id}`);
+      return true;
     } catch (err) {
       setOrderError(err?.response?.data?.message || 'Could not place your order');
+      return false;
     } finally {
       setPlacingOrder(false);
     }
@@ -166,16 +199,18 @@ export default function Checkout() {
           <div className="flex flex-col gap-3">
             <button
               type="button"
-              disabled={!isStripeConfigured}
-              onClick={() => setPaymentMethod('stripe')}
+              disabled={!paymentConfig?.enabled}
+              onClick={() => setPaymentMethod('razorpay')}
               className={cn(
                 'rounded-2xl border p-4 text-left font-body text-sm',
-                paymentMethod === 'stripe' ? 'border-char' : 'border-graphite/15',
-                !isStripeConfigured && 'cursor-not-allowed opacity-40'
+                paymentMethod === 'razorpay' ? 'border-char' : 'border-graphite/15',
+                !paymentConfig?.enabled && 'cursor-not-allowed opacity-40'
               )}
             >
-              <p className="font-medium text-char">Card payment</p>
-              <p className="text-char/60">{isStripeConfigured ? 'Secured by Stripe' : 'Add a Stripe key to enable'}</p>
+              <p className="font-medium text-char">Razorpay</p>
+              <p className="text-char/60">
+                {paymentConfig?.enabled ? 'Secured by Razorpay' : 'Configure Razorpay API keys to enable'}
+              </p>
             </button>
             <button
               type="button"
@@ -189,6 +224,7 @@ export default function Checkout() {
               <p className="text-char/60">Pay when your order arrives</p>
             </button>
           </div>
+          {paymentConfigError && <p role="alert" className="font-mono text-xs text-ember">{paymentConfigError}</p>}
           <div className="flex gap-3">
             <Button variant="ghost" magnetic={false} onClick={() => setStep(2)}>
               Back
@@ -237,22 +273,17 @@ export default function Checkout() {
             <Button variant="accent" magnetic={false} onClick={() => placeOrder(null)} disabled={placingOrder || !canCheckout}>
               {placingOrder ? 'Placing order…' : 'Place order'}
             </Button>
-          ) : canCheckout && clientSecret ? (
-            <Elements stripe={stripePromise} options={{ clientSecret }}>
-              <StripePaymentForm
-                onConfirmed={(paymentIntent) =>
-                  placeOrder({
-                    id: paymentIntent.id,
-                    status: paymentIntent.status,
-                    updateTime: new Date().toISOString(),
-                    email: user?.email,
-                  })
-                }
-                onError={setOrderError}
-              />
-            </Elements>
-          ) : (
-            <p className="font-mono text-xs text-char/50">Preparing payment…</p>
+          ) : canCheckout && razorpayOrder ? (
+            <RazorpayPaymentButton
+              config={paymentConfig}
+              order={razorpayOrder}
+              user={user}
+              address={address}
+              onConfirmed={(paymentResult) => placeOrder(paymentResult)}
+              onError={setOrderError}
+            />
+          ) : orderError ? null : (
+            <p className="font-mono text-xs text-char/50">Preparing Razorpay checkout…</p>
           )}
 
           <Button variant="ghost" magnetic={false} onClick={() => setStep(3)}>

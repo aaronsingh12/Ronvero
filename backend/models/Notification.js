@@ -4,7 +4,7 @@ const notificationSchema = new mongoose.Schema(
   {
     type: {
       type: String,
-      enum: ['order', 'inventory', 'product', 'category', 'system'],
+      enum: ['order', 'inventory', 'product', 'category', 'contact', 'system'],
       default: 'system',
       index: true,
     },

@@ -6,6 +6,13 @@ import Coupon from '../models/Coupon.js';
 import Order from '../models/Order.js';
 import { createAdminNotification, notifyProductInventory } from '../utils/adminNotifications.js';
 import { createPaymentIntent, retrievePaymentIntent } from '../services/stripeService.js';
+import {
+  createRazorpayOrder,
+  fetchRazorpayOrder,
+  fetchRazorpayPayment,
+  getRazorpayConfig,
+  verifyRazorpayPaymentSignature,
+} from '../services/razorpayService.js';
 import { sendOrderConfirmationEmail } from '../services/emailService.js';
 
 const FLAT_SHIPPING = 99;
@@ -49,22 +56,28 @@ function buildStockReservations(lineItems) {
 
 async function reserveStock(reservations) {
   const reserved = [];
+  const previousProducts = new Map();
   try {
     for (const reservation of reservations) {
-      const result = await Product.updateOne(
+      const previousProduct = await Product.findOneAndUpdate(
         {
           _id: reservation.product,
           status: 'active',
           sizes: { $elemMatch: { value: reservation.size, stock: { $gte: reservation.quantity } } },
         },
-        { $inc: { 'sizes.$.stock': -reservation.quantity, purchaseCount: reservation.quantity } }
+        { $inc: { 'sizes.$.stock': -reservation.quantity, purchaseCount: reservation.quantity } },
+        { new: false, select: 'name sizes lowStockThreshold' }
       );
 
-      if (result.modifiedCount !== 1) {
+      if (!previousProduct) {
         throw new ApiError('Stock changed while placing your order. Please review your cart.', 409);
       }
       reserved.push(reservation);
+      if (!previousProducts.has(previousProduct._id.toString())) {
+        previousProducts.set(previousProduct._id.toString(), previousProduct);
+      }
     }
+    return [...previousProducts.values()];
   } catch (error) {
     await releaseStock(reserved);
     throw error;
@@ -182,6 +195,33 @@ export const createOrderPaymentIntent = asyncHandler(async (req, res) => {
   });
 });
 
+// @route  GET /api/orders/payment-config
+export const getPaymentConfig = asyncHandler(async (req, res) => {
+  res.json({ success: true, ...getRazorpayConfig() });
+});
+
+// @route  POST /api/orders/create-razorpay-order
+export const createRazorpayPaymentOrder = asyncHandler(async (req, res) => {
+  const { items, couponCode } = req.body;
+  const pricing = await priceCart(items, couponCode);
+  const razorpayOrder = await createRazorpayOrder({
+    amount: Math.round(pricing.totalPrice * 100),
+    currency: 'INR',
+    receipt: `rnv-${req.user._id.toString().slice(-8)}-${Date.now()}`,
+    notes: { userId: req.user._id.toString() },
+  });
+
+  const { coupon, reservations, ...paymentPricing } = pricing;
+  res.json({
+    success: true,
+    keyId: getRazorpayConfig().keyId,
+    orderId: razorpayOrder.id,
+    amount: razorpayOrder.amount,
+    currency: razorpayOrder.currency,
+    ...paymentPricing,
+  });
+});
+
 // @route  POST /api/orders
 export const createOrder = asyncHandler(async (req, res) => {
   const { items, couponCode, shippingAddress, paymentMethod, paymentResult } = req.body;
@@ -193,7 +233,8 @@ export const createOrder = asyncHandler(async (req, res) => {
     throw new ApiError('A complete shipping address is required', 400);
   }
 
-  const normalizedPaymentMethod = paymentMethod === 'cod' ? 'cod' : 'stripe';
+  const normalizedPaymentMethod = ['cod', 'stripe', 'razorpay'].includes(paymentMethod) ? paymentMethod : null;
+  if (!normalizedPaymentMethod) throw new ApiError('Select a valid payment method', 400);
 
   const pricing = await priceCart(items, couponCode);
   let verifiedPaymentResult;
@@ -222,9 +263,50 @@ export const createOrder = asyncHandler(async (req, res) => {
       updateTime: new Date().toISOString(),
       email: paymentIntent.receipt_email || req.user.email,
     };
+  } else if (normalizedPaymentMethod === 'razorpay') {
+    const razorpayOrderId = String(paymentResult?.razorpay_order_id || '');
+    const paymentId = String(paymentResult?.razorpay_payment_id || '');
+    const signature = String(paymentResult?.razorpay_signature || '');
+    if (!razorpayOrderId || !paymentId || !signature) {
+      throw new ApiError('A completed Razorpay payment is required', 400);
+    }
+
+    if (!verifyRazorpayPaymentSignature(razorpayOrderId, paymentId, signature)) {
+      throw new ApiError('Payment could not be verified', 400);
+    }
+
+    const duplicateOrder = await Order.exists({ 'paymentResult.id': paymentId });
+    if (duplicateOrder) throw new ApiError('This payment has already been used for an order', 409);
+
+    const expectedAmount = Math.round(pricing.totalPrice * 100);
+    const [razorpayOrder, payment] = await Promise.all([
+      fetchRazorpayOrder(razorpayOrderId),
+      fetchRazorpayPayment(paymentId),
+    ]);
+    if (
+      razorpayOrder.notes?.userId !== req.user._id.toString() ||
+      razorpayOrder.amount !== expectedAmount ||
+      razorpayOrder.amount_paid !== expectedAmount ||
+      razorpayOrder.currency !== 'INR' ||
+      razorpayOrder.status !== 'paid' ||
+      payment.order_id !== razorpayOrderId ||
+      payment.amount !== expectedAmount ||
+      payment.currency !== 'INR' ||
+      payment.status !== 'captured'
+    ) {
+      throw new ApiError('Payment could not be verified', 400);
+    }
+
+    verifiedPaymentResult = {
+      id: payment.id,
+      orderId: razorpayOrderId,
+      status: payment.status,
+      updateTime: new Date().toISOString(),
+      email: payment.email || req.user.email,
+    };
   }
 
-  await reserveStock(pricing.reservations);
+  const previousProducts = await reserveStock(pricing.reservations);
   let couponClaimed = false;
   let order;
   try {
@@ -261,8 +343,13 @@ export const createOrder = asyncHandler(async (req, res) => {
   });
 
   const affectedProductIds = [...new Set(pricing.lineItems.map((item) => item.product.toString()))];
-  const affectedProducts = await Product.find({ _id: { $in: affectedProductIds } }).select('name sizes');
-  await Promise.all(affectedProducts.map((product) => notifyProductInventory(product)));
+  const affectedProducts = await Product.find({ _id: { $in: affectedProductIds } }).select(
+    'name sizes lowStockThreshold'
+  );
+  const previousProductById = new Map(previousProducts.map((product) => [product._id.toString(), product]));
+  await Promise.all(
+    affectedProducts.map((product) => notifyProductInventory(product, previousProductById.get(product._id.toString())))
+  );
 
   sendOrderConfirmationEmail(req.user.email, req.user.name, order).catch((e) =>
     console.error('Order email failed:', e.message)
@@ -285,7 +372,7 @@ export const getMyOrders = asyncHandler(async (req, res) => {
 
 // @route  GET /api/orders/:id
 export const getOrderById = asyncHandler(async (req, res) => {
-  const order = await Order.findById(req.params.id).populate('user', 'name email');
+  const order = await Order.findById(req.params.id).populate('user', 'name email phone');
   if (!order) throw new ApiError('Order not found', 404);
 
   const isOwner = order.user._id.toString() === req.user._id.toString();

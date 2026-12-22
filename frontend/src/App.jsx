@@ -46,6 +46,8 @@ import AdminCoupons from './pages/admin/AdminCoupons.jsx';
 import AdminBanners from './pages/admin/AdminBanners.jsx';
 import AdminTestimonials from './pages/admin/AdminTestimonials.jsx';
 import AdminNotifications from './pages/admin/AdminNotifications.jsx';
+import AdminOrderDetail from './pages/admin/AdminOrderDetail.jsx';
+import AdminSearch from './pages/admin/AdminSearch.jsx';
 
 export default function App() {
   return (
@@ -116,10 +118,12 @@ export default function App() {
       >
         <Route index element={<AdminDashboard />} />
         <Route path="notifications" element={<AdminNotifications />} />
+        <Route path="search" element={<AdminSearch />} />
         <Route path="products" element={<AdminProducts />} />
         <Route path="categories" element={<AdminCategories />} />
         <Route path="collections" element={<AdminCollections />} />
         <Route path="orders" element={<AdminOrders />} />
+        <Route path="orders/:id" element={<AdminOrderDetail />} />
         <Route path="reviews" element={<AdminReviews />} />
         <Route path="coupons" element={<AdminCoupons />} />
         <Route path="banners" element={<AdminBanners />} />

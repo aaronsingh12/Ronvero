@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useForm, useFieldArray } from 'react-hook-form';
 import AdminTable from '../../components/admin/AdminTable.jsx';
 import AdminModal from '../../components/admin/AdminModal.jsx';
@@ -18,6 +19,7 @@ const emptyProduct = {
   price: '',
   discountPrice: '',
   sku: '',
+  lowStockThreshold: 20,
   imagesText: '',
   status: 'active',
   isFeatured: false,
@@ -33,6 +35,8 @@ export default function AdminProducts() {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null); // null = modal closed, {} = creating, {...} = editing
   const [error, setError] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const editProductId = searchParams.get('edit');
   const refreshNotifications = useNotificationStore((s) => s.load);
 
   const load = () => productService.listAdmin({ limit: 100 }).then((data) => setProducts(data.products));
@@ -42,6 +46,35 @@ export default function AdminProducts() {
       setLoading(false)
     );
   }, []);
+
+  useEffect(() => {
+    if (!editProductId) return undefined;
+
+    let active = true;
+    setError('');
+    productService
+      .getAdminById(editProductId)
+      .then((data) => {
+        if (active) setEditing(data.product);
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError?.response?.data?.message || 'Could not load this product.');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [editProductId]);
+
+  const closeEditor = () => {
+    setEditing(null);
+    setError('');
+    if (editProductId) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('edit');
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
 
   const handleDelete = async (row) => {
     if (!window.confirm(`Delete "${row.name}"?`)) return;
@@ -56,6 +89,11 @@ export default function AdminProducts() {
       if (editing?._id) await productService.update(editing._id, payload);
       else await productService.create(payload);
       setEditing(null);
+      if (editProductId) {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete('edit');
+        setSearchParams(nextParams, { replace: true });
+      }
       refreshNotifications({ limit: 50 }).catch(() => {});
       load();
     } catch (err) {
@@ -65,6 +103,7 @@ export default function AdminProducts() {
 
   return (
     <div>
+      {error && !editing && <p role="alert" className="mb-4 font-body text-sm text-ember">{error}</p>}
       <AdminTable
         columns={[
           { key: 'name', label: 'Name' },
@@ -82,13 +121,19 @@ export default function AdminProducts() {
           { key: 'status', label: 'Status' },
         ]}
         rows={loading ? [] : products}
-        onEdit={(row) => setEditing(row)}
+        onEdit={(row) => {
+          setError('');
+          setEditing(row);
+        }}
         onDelete={handleDelete}
-        onCreate={() => setEditing({})}
+        onCreate={() => {
+          setError('');
+          setEditing({});
+        }}
         createLabel="Add product"
       />
 
-      <AdminModal open={Boolean(editing)} title={editing?._id ? 'Edit product' : 'New product'} onClose={() => setEditing(null)}>
+      <AdminModal open={Boolean(editing)} title={editing?._id ? 'Edit product' : 'New product'} onClose={closeEditor}>
         {editing && (
           <ProductForm
             key={editing._id || 'new'}
@@ -108,6 +153,7 @@ function ProductForm({ initial, categories, onSubmit, error }) {
     ? {
         ...initial,
         category: initial.category?._id || initial.category,
+        lowStockThreshold: initial.lowStockThreshold ?? 20,
         imagesText: (initial.images || []).map((i) => i.url).join('\n'),
       }
     : emptyProduct;
@@ -265,6 +311,31 @@ function ProductForm({ initial, categories, onSubmit, error }) {
           </button>
         </div>
         {errors.sizes && <p className="mt-2 font-mono text-xs text-ember">{errors.sizes.message}</p>}
+      </div>
+
+      <div>
+        <label htmlFor="lowStockThreshold" className="mb-2 block font-mono text-xs uppercase tracking-wideish text-char/50">
+          Low-stock alert per size
+        </label>
+        <input
+          id="lowStockThreshold"
+          {...register('lowStockThreshold', {
+            valueAsNumber: true,
+            required: 'Set a low-stock alert limit',
+            min: { value: 0, message: 'The alert limit cannot be negative' },
+            validate: (value) => Number.isInteger(value) || 'Enter a whole number',
+          })}
+          type="number"
+          min="0"
+          step="1"
+          className={inputClass}
+        />
+        <p className="mt-1 font-body text-xs text-char/50">
+          Notify admins when any size falls to this quantity or below. Set to 0 to alert only when a size is out of stock.
+        </p>
+        {errors.lowStockThreshold && (
+          <p className="mt-1 font-mono text-xs text-ember">{errors.lowStockThreshold.message}</p>
+        )}
       </div>
 
       <div className="flex flex-wrap gap-4 font-body text-sm text-char">

@@ -59,6 +59,7 @@ const productSchema = new mongoose.Schema(
         message: 'Add at least one unique size',
       },
     },
+    lowStockThreshold: { type: Number, min: 0, default: 20 },
 
     sku: { type: String, unique: true, sparse: true },
     specifications: [specSchema],

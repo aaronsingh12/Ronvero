@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import Button from '../../components/ui/Button.jsx';
 import { useNotificationStore } from '../../store/useNotificationStore.js';
 
@@ -51,17 +52,28 @@ export default function AdminNotifications() {
         )}
 
         <div className="divide-y divide-graphite/10">
-          {notifications.map((notification) => (
-            <div key={notification._id} className="flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between">
-              <div className="flex gap-3">
+          {notifications.map((notification) => {
+            const orderLink =
+              notification.entityType === 'Order' && notification.entityId
+                ? `/admin/orders/${notification.entityId}`
+                : null;
+            const productLink =
+              notification.entityType === 'Product'
+                ? notification.type === 'inventory' && notification.entityId
+                  ? `/admin/products?edit=${notification.entityId}`
+                  : '/admin/products'
+                : null;
+            const notificationLink = orderLink || productLink;
+            const content = (
+              <>
                 <span
                   className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${
                     notification.read ? 'bg-char/20' : 'bg-ember'
                   }`}
                 />
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-body text-sm font-medium text-char">{notification.title}</p>
+                <span>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-body text-sm font-medium text-char">{notification.title}</span>
                     <span
                       className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wideish ${
                         severityClass[notification.severity] || severityClass.info
@@ -69,23 +81,39 @@ export default function AdminNotifications() {
                     >
                       {notification.type}
                     </span>
-                  </div>
-                  {notification.message && <p className="mt-1 font-body text-sm text-char/60">{notification.message}</p>}
-                  <p className="mt-2 font-mono text-xs text-char/40">{formatDate(notification.createdAt)}</p>
-                </div>
-              </div>
+                  </span>
+                  {notification.message && (
+                    <span className="mt-1 block whitespace-pre-wrap font-body text-sm text-char/60">
+                      {notification.message}
+                    </span>
+                  )}
+                  <span className="mt-2 block font-mono text-xs text-char/40">{formatDate(notification.createdAt)}</span>
+                </span>
+              </>
+            );
 
-              {!notification.read && (
-                <button
-                  type="button"
-                  onClick={() => markRead(notification._id)}
-                  className="w-fit rounded-full border border-graphite/15 px-3 py-1.5 font-mono text-xs text-char/60 hover:text-char"
-                >
-                  Mark read
-                </button>
-              )}
-            </div>
-          ))}
+            return (
+              <div key={notification._id} className="flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between">
+                {notificationLink ? (
+                  <Link to={notificationLink} className="flex gap-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-char">
+                    {content}
+                  </Link>
+                ) : (
+                  <div className="flex gap-3">{content}</div>
+                )}
+
+                {!notification.read && (
+                  <button
+                    type="button"
+                    onClick={() => markRead(notification._id)}
+                    className="w-fit rounded-full border border-graphite/15 px-3 py-1.5 font-mono text-xs text-char/60 hover:text-char"
+                  >
+                    Mark read
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

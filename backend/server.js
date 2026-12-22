@@ -9,6 +9,7 @@ import rateLimit from 'express-rate-limit';
 import connectDB from './config/db.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 import { subscribeToCatalogUpdates } from './utils/catalogEvents.js';
+import { reconcileInventoryNotifications } from './utils/adminNotifications.js';
 
 import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
@@ -23,9 +24,10 @@ import testimonialRoutes from './routes/testimonialRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 import contactRoutes from './routes/contactRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
+import adminRoutes from './routes/adminRoutes.js';
 
 const app = express();
-const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173,http://127.0.0.1:5173')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
@@ -49,6 +51,7 @@ if (process.env.NODE_ENV !== 'production') app.use(morgan('dev'));
 const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 300, standardHeaders: true, legacyHeaders: false });
 app.use('/api', apiLimiter);
 app.get('/api/catalog-events', subscribeToCatalogUpdates);
+app.use('/api/admin', adminRoutes);
 
 // --- routes ---
 app.get('/api/health', (req, res) => res.json({ success: true, message: 'RONVERO API is running' }));
@@ -76,6 +79,9 @@ const PORT = process.env.PORT || 5000;
 connectDB().then(() => {
   app.listen(PORT, () => {
     console.log(`RONVERO API listening on port ${PORT} [${process.env.NODE_ENV || 'development'}]`);
+  });
+  reconcileInventoryNotifications().catch((error) => {
+    console.error(`Inventory notification reconciliation failed: ${error.message}`);
   });
 });
 

@@ -10,6 +10,7 @@ import { cn } from '../utils/cn.js';
 const LINKS = [
   { label: 'Overview', to: '/admin' },
   { label: 'Notifications', to: '/admin/notifications' },
+  { label: 'Search', to: '/admin/search' },
   { label: 'Products', to: '/admin/products' },
   { label: 'Categories', to: '/admin/categories' },
   { label: 'Collections', to: '/admin/collections' },

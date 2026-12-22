@@ -29,10 +29,13 @@ npm run dev                # http://localhost:5000
 |---|---|---|
 | `MONGO_URI` | **Yes** | Local Mongo or an Atlas connection string |
 | `JWT_SECRET` / `JWT_REFRESH_SECRET` | **Yes** | Any long random strings |
-| `CLIENT_URL` | Yes | Defaults to `http://localhost:5173` |
+| `CLIENT_URL` | Yes | Comma-separated exact origins; defaults to `http://localhost:5173` and `http://127.0.0.1:5173` |
 | `CLOUDINARY_*` | No | Only needed for the admin image-upload endpoint |
-| `STRIPE_SECRET_KEY` | No | Without it, card checkout is disabled and the storefront falls back to Cash on Delivery |
+| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | No | Add Razorpay test or live API credentials to enable online payments; otherwise checkout offers Cash on Delivery |
 | `SMTP_*` | No | Without it, emails (verification, password reset, order confirmation, contact form) are logged to the console instead of sent |
+
+When using ngrok, add the tunnel's exact HTTPS origin to `CLIENT_URL`. Update
+it if the tunnel URL changes; the API does not allow wildcard origins.
 
 Seeded demo admin login (created by `npm run seed`):
 `admin` / `admin`
@@ -46,14 +49,15 @@ To create or reset this admin without deleting existing catalog data, run `npm r
 ```bash
 cd frontend
 npm install
-cp .env.example .env      # optional — only needed for card checkout, see below
+cp .env.example .env      # optional — only needed to configure payments, see below
 npm run dev                 # http://localhost:5173
 ```
 
-`VITE_STRIPE_PUBLISHABLE_KEY` in the frontend `.env` is optional — leave it
-blank and checkout will only offer Cash on Delivery. Add it (with a matching
-`STRIPE_SECRET_KEY` in the backend) to enable card payments via Stripe
-Elements.
+Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `backend/.env` using the
+credentials from your Razorpay Dashboard. Use test-mode credentials while
+developing. The checkout reads the public key ID from the backend; the secret
+never leaves the server. Without both credentials, customers can still use
+Cash on Delivery.
 
 The Vite dev server proxies `/api/*` to `http://localhost:5000`, so run the
 backend first (or alongside).
@@ -95,8 +99,9 @@ files, dependencies, build output, and uploads.
 **Backend** — all 9 data models (Product, Category, Collection, User, Order,
 Review, Coupon, Banner, Testimonial), JWT auth with refresh tokens + email
 verification + password reset, Cloudinary image upload, a real pricing/coupon
-engine, Stripe PaymentIntents, sales analytics aggregation, and a contact-form
-endpoint. Verified: every file syntax-checked, the full ESM import graph
+engine, Stripe PaymentIntents, sales analytics aggregation, configurable
+per-size low-stock alerts, and contact-form notifications for admins. Verified:
+every file syntax-checked, the full ESM import graph
 resolves cleanly, every seed document passes Mongoose schema validation, and
 `npm audit` is clean (multer, nodemailer, and swiper were all bumped past
 disclosed vulnerabilities; the frontend's `vite` devDependency was bumped to
@@ -105,8 +110,10 @@ production build still runs cleanly afterwards).
 
 **Frontend** — every page in the original spec (Home, Shop, Product Details,
 Cart, Checkout, Wishlist, Search, Categories, Collections, full auth flow,
-account section, Admin dashboard with 7 management sections, static/legal
-pages, 404), the full animation system (Lenis smooth scroll, GSAP
+account section, an Admin dashboard with order details, per-product inventory
+thresholds, and cross-section search for orders, products, categories,
+collections, reviews, coupons, banners, and testimonials, static/legal pages,
+404), the full animation system (Lenis smooth scroll, GSAP
 ScrollTrigger parallax + trace-line reveals, Framer Motion throughout,
 SwiperJS carousels), Zustand for cart/wishlist/auth/UI state, and a
 hand-rolled icon set + `cn()` helper so the project doesn't pull in any

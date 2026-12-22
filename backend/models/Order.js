@@ -34,9 +34,10 @@ const orderSchema = new mongoose.Schema(
     orderItems: { type: [orderItemSchema], validate: (v) => v.length > 0 },
 
     shippingAddress: { type: addressSnapshotSchema, required: true },
-    paymentMethod: { type: String, enum: ['stripe', 'cod'], default: 'stripe' },
+    paymentMethod: { type: String, enum: ['stripe', 'razorpay', 'cod'], default: 'razorpay' },
     paymentResult: {
       id: String,
+      orderId: String,
       status: String,
       updateTime: String,
       email: String,

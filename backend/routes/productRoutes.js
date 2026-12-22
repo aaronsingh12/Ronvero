@@ -11,6 +11,7 @@ import {
   updateProduct,
   deleteProduct,
   getAllProductsAdmin,
+  getProductAdminById,
 } from '../controllers/productController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
 
@@ -20,6 +21,7 @@ router.get('/', getProducts);
 router.get('/filters', getProductFilters);
 router.post('/by-ids', getProductsByIds);
 router.get('/admin/all', protect, authorize('admin'), getAllProductsAdmin);
+router.get('/admin/:id', protect, authorize('admin'), getProductAdminById);
 
 router.get('/:slug', getProductBySlug);
 router.get('/:id/related', getRelatedProducts);

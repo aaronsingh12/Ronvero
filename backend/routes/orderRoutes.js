@@ -2,6 +2,8 @@ import express from 'express';
 import {
   getCartPricing,
   createOrderPaymentIntent,
+  getPaymentConfig,
+  createRazorpayPaymentOrder,
   createOrder,
   getMyOrders,
   getOrderById,
@@ -17,7 +19,9 @@ router.post('/pricing', getCartPricing); // public — cart drawer preview, no a
 
 router.use(protect);
 
+router.get('/payment-config', getPaymentConfig);
 router.post('/create-payment-intent', createOrderPaymentIntent);
+router.post('/create-razorpay-order', createRazorpayPaymentOrder);
 router.post('/', createOrder);
 router.get('/my', getMyOrders);
 

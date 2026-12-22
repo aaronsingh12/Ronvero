@@ -186,19 +186,20 @@ export const createProduct = asyncHandler(async (req, res) => {
     entityId: product._id,
     metadata: { status: product.status },
   });
-  await notifyProductInventory(product);
+  await notifyProductInventory(product, null, true);
   publishCatalogUpdate('products');
   res.status(201).json({ success: true, product });
 });
 
 // @route  PUT /api/products/:id (admin)
 export const updateProduct = asyncHandler(async (req, res) => {
+  const previousProduct = await Product.findById(req.params.id).select('name sizes lowStockThreshold');
   const product = await Product.findByIdAndUpdate(req.params.id, req.body, {
     new: true,
     runValidators: true,
   });
   if (!product) throw new ApiError('Product not found', 404);
-  await notifyProductInventory(product);
+  await notifyProductInventory(product, previousProduct);
   publishCatalogUpdate('products');
   res.json({ success: true, product });
 });
@@ -237,4 +238,11 @@ export const getAllProductsAdmin = asyncHandler(async (req, res) => {
     pages: Math.ceil(total / features.pagination.limit),
     products,
   });
+});
+
+// @route  GET /api/products/admin/:id
+export const getProductAdminById = asyncHandler(async (req, res) => {
+  const product = await Product.findById(req.params.id).populate('category', 'name');
+  if (!product) throw new ApiError('Product not found', 404);
+  res.json({ success: true, product });
 });
